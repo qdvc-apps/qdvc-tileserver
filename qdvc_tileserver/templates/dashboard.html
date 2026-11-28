@@ -5,6 +5,15 @@
 {%- endmacro %}
 {% block content %}
 
+{% if host_uncovered %}
+<p class="flash error">You opened this page as <strong>{{ host }}</strong>, but the certificate does not include that name
+({{ cert.names | join(", ") or "it lists no names at all" }}). Browsers and client apps using <strong>{{ host }}</strong> will reject the connection.
+Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjectAltName</code>; see docs/install.md, step 6.</p>
+{% endif %}
+{% if cert and (cert.expired or (cert.days_left is not none and cert.days_left < 30)) %}
+<p class="flash {{ 'error' if cert.expired else 'warn' }}">The certificate {{ "has expired" if cert.expired else "expires in %d days" % cert.days_left }} ({{ cert.not_after | localtime }}). See docs/install.md, step 6.</p>
+{% endif %}
+
 <section class="card">
   <h2>Now serving</h2>
   {% if load_error %}<p class="flash error">{{ load_error }}</p>{% endif %}
@@ -45,7 +54,7 @@
 <section class="card">
   <h2>Inbox</h2>
   {% if not b3sum %}<p class="flash error">The <code>b3sum</code> command is not installed, so hashes cannot be checked. See docs/install.md.</p>{% endif %}
-  {% if not inbox_exists %}<p class="flash error">The inbox folder <code>{{ home }}/inbox</code> does not exist. See docs/server-setup.md.</p>{% endif %}
+  {% if not inbox_exists %}<p class="flash error">The inbox folder <code>{{ home }}/inbox</code> does not exist. See docs/install.md.</p>{% endif %}
   {% if inbox %}
   <ul class="items">
   {% for item in inbox %}
@@ -137,8 +146,12 @@
 <section class="card">
   <h2>Certificate</h2>
   {% if cert %}
-  <p>SHA-256 fingerprint:<br><code class="wrap">{{ cert.sha256 }}</code></p>
+  <dl class="facts">
+    <dt>Valid for</dt><dd>{% for n in cert.names %}<code>{{ n }}</code>{% if not loop.last %} {% endif %}{% else %}no names (clients will reject it){% endfor %}</dd>
+    <dt>Expires</dt><dd>{{ cert.not_after | localtime }}{% if cert.days_left is not none and not cert.expired %} ({{ cert.days_left }} days){% endif %}</dd>
+    <dt>SHA-256</dt><dd><code class="wrap">{{ cert.sha256 }}</code></dd>
+  </dl>
   <p><a href="/certificate.pem">Download the public certificate</a> for client apps to import. Compare its fingerprint with the one above.</p>
-  {% else %}<p class="flash warn">No certificate found in <code>{{ home }}/tls/cert.pem</code>.</p>{% endif %}
+  {% else %}<p class="flash warn">No readable certificate in <code>{{ home }}/tls/cert.pem</code>.</p>{% endif %}
 </section>
 {% endblock %}

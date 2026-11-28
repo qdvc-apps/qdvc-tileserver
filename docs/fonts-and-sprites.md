@@ -42,7 +42,7 @@ You need `fonts/` and `sprites/v4/`. The v4 sprites match the Version 4 daily bu
 
 For each flavour you want (`light`, `dark`, `white`, `black`, `grayscale`), open maps.protomaps.com, choose the flavour and label language, and use **Get style JSON**. Save each file as `<flavour>.json`, or as `<flavour>-<lang>.json` if you keep several languages.
 
-The glyph, sprite and tile URLs inside the downloaded JSON don't matter. When QDVC Tileserver serves a style, it rewrites those URLs to point at itself. Downstream apps then need a single URL, for example `https://server:8450/styles/light.json`.
+The glyph, sprite and tile URLs inside the downloaded JSON don't matter. When QDVC Tileserver serves a style, it rewrites those URLs to point at itself. Downstream apps then need a single URL, for example `https://tileserver.local:8450/styles/light.json`.
 
 Use a style version compatible with the tiles. The Version 4 daily builds need `@protomaps/basemaps` style v4.0.0 or newer.
 
@@ -70,11 +70,11 @@ Keep `OFL.txt`, the fonts' SIL Open Font License. The sprites are derived from M
 
 ## 4. Copy to the server
 
-From the folder containing `assets/`, as your regular user (a member of the `qdvc-tileserver` group; see [server-setup.md](server-setup.md)):
+From the folder containing `assets/`, as your regular user (a member of the `qdvc-tileserver` group; see [install.md](install.md), step 2):
 
 ```bash
 rsync -rt --perms --chmod=D2770,F640 --progress \
-  assets/ youruser@server:/home/qdvc-tileserver/assets/
+  assets/ youruser@tileserver.local:/home/qdvc-tileserver/assets/
 ```
 
 Font folder names contain spaces. `rsync` handles them, but quote them if you type individual paths.

@@ -13,15 +13,10 @@ WorkingDirectory=/opt/qdvc-tileserver
 Environment=PYTHONPATH=/opt/qdvc-tileserver
 Environment=QDVC_TILESERVER_HOME=/home/qdvc-tileserver
 Environment=PYTHONDONTWRITEBYTECODE=1
-# ONE worker process is required (live dataset and hash job are held in memory);
-# threads provide the concurrency.
+# Workers, threads, TLS files and the listening addresses (IPv6 + IPv4 when
+# available, port 8450) are set in qdvc_tileserver/gunicorn_conf.py.
 ExecStart=/usr/bin/python3 -m gunicorn \
-    --workers 1 --worker-class gthread --threads 16 \
-    --bind 0.0.0.0:8450 \
-    --certfile /home/qdvc-tileserver/tls/cert.pem \
-    --keyfile /home/qdvc-tileserver/tls/key.pem \
-    --graceful-timeout 10 \
-    --error-logfile - \
+    --config python:qdvc_tileserver.gunicorn_conf \
     qdvc_tileserver.app:create_app()
 Restart=on-failure
 RestartSec=5

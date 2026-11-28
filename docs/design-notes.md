@@ -11,6 +11,12 @@ Started 2026-11-28. Records what was decided and why. For setup, see [install.md
 - **No third-party HTML, CSS or JS.** The admin UI is hand-written HTML and CSS with no JavaScript. A meta refresh updates the page during a hash check. There is no preview map.
 - **Single admin account,** created on first run with a one-time setup code that is printed to the service log.
 - **The hash is pasted in by hand,** copied from the Protomaps builds page. Either a bare hash or a `b3sum` output line is accepted.
+- **`.local` names via Avahi.** Avahi publishes the host name; the app's part is getting three things right:
+  - It listens on IPv6 as well as IPv4, since Avahi publishes both.
+  - The install guide puts the `.local` name in the certificate.
+  - The dashboard shows which names the certificate covers, and warns when it's opened under a name it doesn't.
+  An optional Avahi service file advertises `_https._tcp` and `_qdvc-tiles._tcp` for discovery.
+- **Firewall.** On AlmaLinux it's configured through Cockpit (preferred) or `firewall-cmd`, and must allow `mdns` as well as TCP 8450, because the default `public` zone blocks mDNS.
 
 ## Architecture
 
@@ -22,11 +28,17 @@ Started 2026-11-28. Records what was decided and why. For setup, see [install.md
 | `state.py` | JSON state with `flock` and atomic replace, so the CLI can safely edit it while the server runs. |
 | `auth.py` | PBKDF2-SHA256 (600,000 iterations), setup codes, login back-off. Standard library only. |
 | `public.py`, `assets.py`, `admin.py` | Flask blueprints. |
+| `certinfo.py` | Reads subjectAltName names, expiry and fingerprint from `tls/cert.pem` with a minimal DER walker (stdlib has no public X.509 parser). Checked against `openssl` output. |
+| `gunicorn_conf.py` | gunicorn settings. Picks listening addresses at start-up (`[::]` dual-stack, `0.0.0.0` without IPv6, both if `bindv6only=1`; override with `QDVC_TILESERVER_BIND`). Also restores `ssl.wrap_socket` on Python ≥ 3.12 for unpatched gunicorn 20.1. |
 | `__main__.py` | CLI: `reset-password`, `status`, `inspect FILE`. |
 
 ### Process model
 
 gunicorn runs with **one worker process and 16 threads**. The live dataset is an object reference: switching opens the new file and swaps the reference. Requests already in flight finish on the old reader, which closes its file when the last reference goes away. No restart or `systemctl reload` is needed.
+
+### gunicorn 20.1 on Python ≥ 3.12
+
+Upstream gunicorn 20.1.0 calls `ssl.wrap_socket()`, which Python 3.12 removed, so every HTTPS connection fails. Ubuntu 24.04 shipped exactly that combination and fixed it only in an update (20.1.0-6ubuntu0.1, LP #2147117). `gunicorn_conf.py` recreates the function on `SSLContext` when it's missing. Both gunicorn 20.1.0 and 21.2.0 were run from source with this config and served HTTPS correctly.
 
 ### Session cookie scoped to `/admin`
 
@@ -65,8 +77,9 @@ Every public response carries `X-QDVC-Dataset` (when a dataset is live) and CORS
 
 ## Not yet verified on a real server
 
-- Running under gunicorn. It could not be installed in the build environment; tests used Flask's test client and Werkzeug's HTTPS server.
 - Real `b3sum`. Tests used a stand-in with the same input/output contract (`b3sum -` → `<hash>  -`).
 - Flask 2.0 / Python 3.9 at runtime. Only Python 3.9 syntax was checked automatically.
 - A real 130 GB Protomaps build, including whether its metadata `version` key holds the basemap version.
 - systemd hardening and `IPAddressAllow` behaviour on Ubuntu and AlmaLinux.
+- Dual-stack IPv6 listening: the build environment had IPv6 disabled, so only the IPv4 fallback ran under gunicorn.
+- Avahi publishing and the Cockpit firewall steps. The Avahi service file was validated against Avahi's DTD, but no daemon was run.

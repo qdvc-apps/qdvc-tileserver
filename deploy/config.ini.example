@@ -6,7 +6,7 @@
 [server]
 # Base URL written into TileJSON, /dataset and styles. Leave empty to use the
 # host name each client used to reach the server (fine on a LAN).
-# public_url = https://tiles.lan:8450
+# public_url = https://tileserver.local:8450
 
 # Value of the Access-Control-Allow-Origin header on public endpoints.
 # "*" lets any browser app on the LAN use the tiles. Empty disables CORS headers.

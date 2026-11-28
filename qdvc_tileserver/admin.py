@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import secrets
-import ssl
 from typing import Any, Dict, Optional
 
 from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
 
-from . import __version__
+from . import __version__, certinfo
 from .assets import available_fonts, available_sprites, available_styles
 from .auth import (LoginThrottle, credential_fingerprint, hash_password, new_setup_code,
                    setup_code_matches, validate_new_credentials, verify_password)
@@ -195,16 +193,8 @@ def password():
 
 # ----- dashboard and actions ------------------------------------------------
 
-def _certificate_info() -> Optional[Dict[str, str]]:
-    path = os.path.join(config().tls_dir, "cert.pem")
-    try:
-        with open(path, "r", encoding="ascii") as f:
-            pem = f.read()
-        der = ssl.PEM_cert_to_DER_cert(pem)
-    except (OSError, ValueError):
-        return None
-    digest = hashlib.sha256(der).hexdigest().upper()
-    return {"sha256": ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))}
+def _certificate_info():
+    return certinfo.load(os.path.join(config().tls_dir, "cert.pem"))
 
 
 @bp.get("/")
@@ -214,6 +204,8 @@ def dashboard():
     active = manager.active
     job = hasher().job
     ext = TILE_EXTENSIONS.get(active.reader.header.tile_type, ("mvt",))[0] if active else "mvt"
+    cert = _certificate_info()
+    host = certinfo.split_host(request.host)
     return render_template(
         "dashboard.html",
         active=active,
@@ -226,7 +218,10 @@ def dashboard():
         refresh=job is not None and job.running,
         b3sum=hasher().available(),
         disk=manager.disk_usage(),
-        cert=_certificate_info(),
+        cert=cert,
+        host=host,
+        host_uncovered=bool(cert and not cert.covers(host)),
+        san_hint=certinfo.san_entry(host),
         fonts=available_fonts(),
         sprites=available_sprites(),
         styles=available_styles(),

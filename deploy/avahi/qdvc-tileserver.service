@@ -1,0 +1,30 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!--
+  Advertises QDVC Tileserver on the LAN via mDNS/DNS-SD (Bonjour/Zeroconf).
+  Install:  sudo cp qdvc-tileserver.service /etc/avahi/services/
+            sudo systemctl reload avahi-daemon
+  Avahi already publishes the host name itself (<hostname>.local); this file
+  only adds service discovery, so clients can find the server without knowing
+  its name. %h is replaced by the host name.
+-->
+<service-group>
+  <name replace-wildcards="yes">QDVC Tileserver on %h</name>
+
+  <!-- Generic HTTPS service: shows up in Zeroconf/Bonjour browsers. -->
+  <service>
+    <type>_https._tcp</type>
+    <port>8450</port>
+    <txt-record>path=/</txt-record>
+  </service>
+
+  <!-- Private service type for QDVC apps to discover the tileserver. -->
+  <service>
+    <type>_qdvc-tiles._tcp</type>
+    <port>8450</port>
+    <txt-record>scheme=https</txt-record>
+    <txt-record>dataset=/dataset</txt-record>
+    <txt-record>tilejson=/tiles.json</txt-record>
+    <txt-record>styles=/styles/</txt-record>
+  </service>
+</service-group>

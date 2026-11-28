@@ -18,13 +18,13 @@ from typing import Any, Dict, Optional
 
 from flask import Flask, request
 
-from . import admin, assets, public
+from . import admin, assets, public, regions, regions_api
 from .config import Config, load_config
 from .datasets import DatasetManager
 from .hashing import Hasher
 from .state import StateStore
 
-PUBLIC_BLUEPRINTS = {"public", "assets"}
+PUBLIC_BLUEPRINTS = {"public", "assets", "regions_api"}
 HTML_SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; "
                                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
@@ -53,8 +53,16 @@ def _secret_key(store: StateStore) -> str:
     return store.update(apply)
 
 
+# Background work (region cuts, hash checks) runs on threads of the one worker process
+# that also serves tiles. With CPython's default 5 ms GIL switch interval, a CPU-bound cut
+# added ~10 ms (p99) to concurrent tile reads; at 1 ms it adds ~1.4 ms. Measured on a
+# 3.4-million-tile cut; the extra switching costs nothing when only one thread is busy.
+GIL_SWITCH_INTERVAL = 0.001
+
+
 def create_app(config: Optional[Config] = None) -> Flask:
     _setup_logging()
+    sys.setswitchinterval(GIL_SWITCH_INTERVAL)
     config = config or load_config()
     store = StateStore(config.state_dir)
     hasher = Hasher(config.b3sum)
@@ -80,8 +88,19 @@ def create_app(config: Optional[Config] = None) -> Flask:
     app.extensions["qdvc"] = {"config": config, "store": store, "hasher": hasher,
                               "datasets": manager}
 
+    if config.region_enabled:
+        cache = regions.RegionCache(regions.cache_root(), lambda: manager.active,
+                                    max_tiles=config.region_max_tiles,
+                                    max_queue=config.region_max_queue,
+                                    cache_days=config.region_cache_days,
+                                    max_bytes=config.region_cache_max_bytes,
+                                    min_free_bytes=int(config.region_min_free_gb * 1e9))
+        cache.start_janitor()
+        app.extensions["qdvc"]["regions"] = cache
+
     app.register_blueprint(public.bp)
     app.register_blueprint(assets.bp)
+    app.register_blueprint(regions_api.bp)
     admin.init_app(app)
 
     app.add_template_filter(_filesize, "filesize")
@@ -99,7 +118,7 @@ def create_app(config: Optional[Config] = None) -> Flask:
                     response.headers["Access-Control-Allow-Headers"] = "*"
                     response.headers["Access-Control-Max-Age"] = "86400"
             active = manager.active
-            if active is not None and request.blueprint == "public":
+            if active is not None and request.blueprint in ("public", "regions_api"):
                 response.headers["X-QDVC-Dataset"] = active.name
         if response.mimetype == "text/html":
             for key, value in HTML_SECURITY_HEADERS.items():

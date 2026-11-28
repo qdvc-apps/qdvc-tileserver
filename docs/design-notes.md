@@ -79,15 +79,61 @@ Flask refreshes a permanent session on every request that carries the cookie, ad
 | `GET /sprites/v4/{name}[@2x].{json,png}` | Sprites. |
 | `GET /certificate.pem` | Public certificate. |
 | `GET /healthz` | 200 with the dataset name, or 503. |
+| `GET /{dataset}/regions/{W},{S},{E},{N}/{Z}[/estimate]` | Offline region status, or a size estimate (see below). |
+| `POST`, `DELETE /{dataset}/regions/{W},{S},{E},{N}/{Z}` | Prepare a region (202/200), or drop the cached copy once the client has it (204). |
+| `GET /{dataset}/regions/{W},{S},{E},{N}/{Z}/manifest.json`, `…/tiles.pmtiles` | The manifest, and the prepared file (Range/If-Range; the ETag is its SHA-256). |
+| `GET /styles/{name}/offline.zip` | Style + the fonts it uses + its sprites, in one deterministic ZIP. |
 | `/admin/…` | Web UI. |
 
 Every public response carries `X-QDVC-Dataset` (when a dataset is live) and CORS headers, with `ETag` and `X-QDVC-Dataset` exposed to browser scripts.
 
+## Offline regions (inbound request of 2026-11-28)
+
+The full specification is in `inbound-requests/2026-11-28-for-qdvc-tileserver/README.md`. It came with sample code, which was applied as instructed (all 103 tests passed, as stated), reviewed, and then changed as follows.
+
+### Measured on a synthetic 3.4-million-tile archive
+
+The archive was near the 4-million-tile cap, with leaf directories and planet-like deduplication.
+
+| | Samples as received | After review |
+|---|---|---|
+| Full cut: CPU time | 27 s | 27 s |
+| Full cut: peak RAM | 677 MB | 358 MB |
+| Sampled size estimate (synchronous GET) | 63 s | 3.6 s |
+| Tile reads during a cut: 99th percentile / worst | 10 ms / ~400 ms | 1.3 ms / 6 ms |
+
+### Changes to the samples
+
+- **Sampled estimates look tiles up in id order.** In random order, nearly every sample decoded a different leaf directory.
+- **The write step's bookkeeping is compact.** Blobs that arrive at increasing source offsets go in parallel arrays searched by bisection; the rare out-of-order ones go in a dict. Previously everything went in a dict plus a list of tuples, about 100 bytes per blob.
+- **Tile ids are sorted in groups by ancestor tile.** One `sorted()` over millions of ids holds the GIL for 0.4–1.6 s, stalling every tile request. Grouping by ancestor gives the identical order.
+- **`create_app()` sets a 1 ms GIL switch interval** (default 5 ms). Explicit `time.sleep(0)` yields were measured and made things worse.
+- **Output is byte-identical to the samples' cutter.** This was checked on seven cuts, so the writer version stays 1.
+- **Estimates use a private reader,** as cuts already did, so they don't flush the live reader's leaf cache.
+- **A POST for an area over `max_tiles` gets 400 at once,** as the request's status table says, instead of 202 and a later failure.
+- **Disk-space guard:** a cut must leave `min_free_gb` (new setting, default 10) free, and a region larger than `cache_max_gb` is refused. Both are reported as a failed job.
+- **The size cap is applied when each cut finishes,** not only hourly. An entry finished after another build went live is dropped at once.
+- **Latitudes are clamped to ±85.05113 in keys,** so `-90..90` and the world overview are the same request, and the stored bbox says what was really cut.
+- **Dataset names may be as long as build file names allow** (121 characters; the samples allowed 64).
+- **A file deleted between lookup and send** (a DELETE from another client) gives 404, not 500.
+
+### Checked
+
+- **Official PMTiles reader:** every tile of five cuts, up to 3.4 million tiles with leaf directories, is byte-identical to the source and inside the area.
+- **Whole suite on Flask 2.0.3 / Werkzeug 2.0.3** (AlmaLinux 9's versions). Two older tests are skipped there, because that test client ignores cookie Path/Domain.
+- **Real gunicorn 21.2 with Flask 2.0.3:** the full client flow, including an interrupted download resumed with Range/If-Range and a SHA-256 check.
+
+### Security and privacy
+
+- **The region endpoints are public, like tiles.** DELETE is unauthenticated, because its worst effect is a recomputation.
+- **Folder names show which areas were requested,** but nothing about who asked. Access logging stays off.
+
 ## Not yet verified on a real server
 
 - Real `b3sum`. Tests used a stand-in with the same input/output contract (`b3sum -` → `<hash>  -`).
-- Flask 2.0 / Python 3.9 at runtime. Only Python 3.9 syntax was checked automatically.
+- Python 3.9 itself. Only Python 3.9 syntax was checked automatically; Flask 2.0.3 / Werkzeug 2.0.3 were run on Python 3.13.
 - A real 130 GB Protomaps build, including whether its metadata `version` key holds the basemap version.
 - systemd hardening and `IPAddressAllow` behaviour on Ubuntu and AlmaLinux.
 - Dual-stack IPv6 listening: the build environment had IPv6 disabled, so only the IPv4 fallback ran under gunicorn.
 - Avahi publishing and the Cockpit firewall steps. The Avahi service file was validated against Avahi's DTD, but no daemon was run.
+- Offline-region cutting on a real planet build. Real tiles are larger, so the write step is bound by disk throughput; the CPU and RAM figures above come from the number of tiles and still apply.

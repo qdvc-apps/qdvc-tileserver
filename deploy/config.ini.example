@@ -26,3 +26,21 @@ upload_settle_seconds = 60
 [hashing]
 # Name or full path of the BLAKE3 command.
 b3sum = b3sum
+
+[regions]
+# Let client apps request offline regions (cut from the live dataset). Off = /<dataset>/regions/... return 404.
+enabled = true
+# Largest region one request may ask for (tiles, all zoom levels; ~a large country at z15).
+max_tiles = 4000000
+# Regions waiting or being cut at once; further requests get 429 until one finishes.
+max_queue = 8
+# Prepared regions are a disposable cache in ~/.cache/qdvc-tileserver/regions (XDG_CACHE_HOME).
+# One is removed when the client confirms it has the file, when another dataset goes live, or
+# when nobody has downloaded it for this many days (0 = only on confirmation or "Clear cache").
+cache_days = 7
+# Upper limit for the cache in GB; least recently downloaded regions go first. 0 = no limit.
+# A single region larger than this is refused.
+cache_max_gb = 0
+# Free disk space (GB) that must remain under /home after a region is cut; a cut that would
+# leave less fails with "not enough disk space". Leave room for the next planet upload.
+min_free_gb = 10

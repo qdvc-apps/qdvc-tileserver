@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
 from typing import Any, Dict, List
 
-from flask import Blueprint, jsonify, send_file
+from flask import Blueprint, Response, jsonify, request, send_file
 
-from .web_common import base_url, config, json_error
+from . import offline_bundle
+from .web_common import base_url, config, json_error, store
 
 bp = Blueprint("assets", __name__)
 
@@ -109,6 +111,32 @@ def style(name: str):
     response = jsonify(rewrite_style(doc, base_url(), default_sprite=name))
     response.headers["Cache-Control"] = "no-cache"
     return response
+
+
+@bp.get("/styles/<name>/offline.zip")
+def style_bundle(name: str):
+    """The style plus the fonts and sprites it uses, in one deterministic ZIP for offline use."""
+    if not _STYLE_RE.match(name):
+        return json_error(404, "Unknown style.")
+    try:
+        with open(_assets_path("styles", name + ".json"), "r", encoding="utf-8") as f:
+            doc = json.load(f)
+    except (FileNotFoundError, ValueError):
+        return json_error(404, "Unknown style.")
+    if not isinstance(doc, dict):
+        return json_error(404, "Unknown style.")
+    style_doc = rewrite_style(doc, base_url(), default_sprite=name)   # sources → this TileJSON
+    sprite = style_doc.get("sprite")
+    sprite = sprite[0].get("url") if isinstance(sprite, list) and sprite and isinstance(sprite[0], dict) else sprite
+    match = _SPRITE_URL_RE.search(str(sprite or ""))
+    commit = (store().read().get("assets") or {}).get("commit")
+    data = offline_bundle.build_bundle(style_doc, name, config().assets_dir,
+                                       "%s/%s" % match.groups() if match else None, commit)
+    response = Response(data, mimetype="application/zip")
+    response.set_etag(hashlib.sha256(data).hexdigest())
+    response.headers["Content-Disposition"] = 'attachment; filename="%s-offline.zip"' % name
+    response.headers["Cache-Control"] = "no-cache"
+    return response.make_conditional(request)
 
 
 def _local_sprite_url(url: Any, base: str, default_name: str) -> str:

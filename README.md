@@ -10,6 +10,7 @@ This is a lightweight Flask app, run as a systemd service on Linux, that serves 
 - **Dataset-agnostic tile URLs:** `https://tileserver.local:8450/{z}/{x}/{y}.mvt`.
 - **`/dataset`** tells clients which build is live; every tile response carries an `X-QDVC-Dataset` header.
 - **TileJSON, and MapLibre styles that only reference this server:** glyphs, sprites and tiles are all served locally.
+- **Offline regions for QDVC apps.** Apps can download regional `.pmtiles` cuts of the live build, plus a world overview and a one-file style bundle, for use away from the LAN. Prepared files are a short-lived, rebuildable cache.
 - **A small single-admin web UI.** You upload a build into an inbox, paste its BLAKE3 hash, check it, then switch over instantly with no restart. Rollback and clean-up are included.
 - **Never contacts the internet,** enforced in the app and by systemd's IP address filtering.
 - **Reachable by `<hostname>.local` via Avahi (mDNS),** over IPv6 and IPv4. An optional DNS-SD service file lets apps discover the server, and the dashboard flags certificate names that don't match how you reached it.
@@ -18,9 +19,10 @@ This is a lightweight Flask app, run as a systemd service on Linux, that serves 
 
 ## Documentation
 
-- [docs/install.md](docs/install.md): everything on the server: packages (apt and dnf), service account and folders, certificate, systemd, firewall (incl. Cockpit), `.local` names via Avahi, first run, uploading builds
+- [docs/install.md](docs/install.md): everything on the server: packages (apt and dnf), service account and folders, certificate, systemd, firewall (incl. Cockpit), `.local` names via Avahi, first run, uploading builds, offline regions
 - [docs/fonts-and-sprites.md](docs/fonts-and-sprites.md): fonts, sprites and styles for offline MapLibre
-- [docs/design-notes.md](docs/design-notes.md): decisions, architecture, endpoints, what's not yet verified
+- [docs/design-notes.md](docs/design-notes.md): decisions, architecture, endpoints, offline-region review and measurements, what's not yet verified
+- [inbound-requests/](inbound-requests/): feature requests from client apps, with their specifications
 
 ## Development
 

@@ -1,0 +1,38 @@
+{# Offline regions card: save as templates/region_card.html and add {% include "region_card.html" %} to dashboard.html (uses the existing card, table, form.row and meta styles).
+   Context comes from region_admin.card_context(); the filesize and localtime filters already exist. #}
+{% if regions_enabled %}
+<section class="card" id="regions">
+  <h2>Offline regions (cache)</h2>
+  <p class="meta">Regions that client apps asked to download, prepared from the live dataset and kept only
+    until the client confirms it has the file, the dataset changes{% if region_cache_days %}, or nobody has
+    asked for it for {{ region_cache_days }} day{{ "" if region_cache_days == 1 else "s" }}{% endif %}.
+    Every entry can be prepared again at any time, so nothing here needs backing up.</p>
+  {% if region_entries %}
+  <table>
+    <thead><tr><th>Dataset</th><th>West, south, east, north</th><th>Zoom</th><th>Size</th><th>Last used</th><th>State</th></tr></thead>
+    <tbody>
+    {% for e in region_entries %}
+      <tr>
+        <td><code>{{ e.key.dataset }}</code></td>
+        <td><code>{{ e.key.bbox_text }}</code></td>
+        <td>0–{{ e.key.z }}</td>
+        <td>{{ e.bytes | filesize if e.bytes is not none else "—" }}</td>
+        <td>{{ e.last_used_at | localtime if e.last_used_at else "—" }}</td>
+        <td>{% if e.state == "ready" %}ready{% elif e.state == "failed" %}failed: {{ e.error }}{% else %}{{ e.state }} ({{ (e.progress * 100) | round | int }}%){% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="meta">{{ region_bytes | filesize }} in <code>{{ region_cache_dir }}</code></p>
+  <form method="post" action="{{ url_for('admin.clear_region_cache') }}" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <label><input type="checkbox" name="confirm" value="yes">
+      Clear the cache. Clients that ask for these regions again will wait while they are prepared again
+      (minutes for large areas). Downloads already running finish normally, and nothing is lost.</label>
+    <button type="submit">Clear cache</button>
+  </form>
+  {% else %}
+  <p class="meta">Nothing cached.</p>
+  {% endif %}
+</section>
+{% endif %}

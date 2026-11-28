@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from qdvc_tileserver import certinfo
 from qdvc_tileserver.gunicorn_conf import choose_binds
 
+from helpers import TEST_CLIENT_IGNORES_COOKIE_SCOPE
 from test_app import AppTestCase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -141,6 +142,7 @@ class DashboardCertificateTests(AppTestCase):
         self.assertIn("<code>192.168.1.50</code>", page)
         self.assertNotIn("does not include that name", page)
 
+    @unittest.skipIf(TEST_CLIENT_IGNORES_COOKIE_SCOPE, "this Werkzeug test client ignores cookie Domain")
     def test_warning_for_uncovered_local_name(self):
         r = self.client.get("/admin/", base_url="https://tileserver.local:8450")
         # session cookie was issued for tiles.lan, so this lands on the login page;

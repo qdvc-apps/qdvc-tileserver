@@ -299,6 +299,26 @@ For fonts, sprites and styles (uploaded through the admin UI), see [fonts-and-sp
 
 Keep room under `/home` for at least three builds: the live one, an incoming one and one kept for rollback. Check with `df -h /home`. The dashboard shows free space and lets you delete superseded builds.
 
+## 13. Offline regions for client apps
+
+Client apps can ask the server to cut regional `.pmtiles` files out of the live build, so they can download an area while on the LAN and use it offline. The server also offers a small world overview, and a one-download style bundle with fonts and sprites. The request that introduced this, with the client-side flow and API, is in `inbound-requests/2026-11-28-for-qdvc-tileserver/README.md`. There is nothing to set up: it's on by default.
+
+- **Where prepared files go:** `/home/qdvc-tileserver/.cache/qdvc-tileserver/regions/`. This follows `$XDG_CACHE_HOME`, which systemd doesn't set, so the default `~/.cache` applies. It shares the `/home` disk with the planet builds; the existing systemd unit already allows writing there.
+- **It's a disposable cache.** Every entry can be rebuilt identically from the live build at any time, and nothing in it needs backing up. An entry is removed when:
+  - the client confirms it has the file;
+  - another build goes live;
+  - nobody has asked for it for `cache_days`;
+  - the cache exceeds `cache_max_gb`;
+  - you click **Clear cache** on the dashboard.
+- **Disk-space guard.** A cut that would leave less than `min_free_gb` (default 10 GB) free under `/home` is refused with "not enough disk space", so a burst of large requests can't fill the disk the next planet upload needs. A single region larger than `cache_max_gb` is refused too.
+- **Load.** Cuts run one at a time, on a background thread of the service:
+  - a region of about 3.4 million tiles took about 30 s of CPU, plus the time to copy its bytes, and peaked at about 360 MB of RAM;
+  - while a cut runs, tile requests stay fast (99th percentile about 1.3 ms extra);
+  - a size estimate takes at most a few seconds.
+- **Settings** (all optional), in the `[regions]` section of `config.ini`: `enabled`, `max_tiles`, `max_queue`, `cache_days`, `cache_max_gb` and `min_free_gb`. See `deploy/config.ini.example` for what each does.
+
+To switch it off, set `enabled = false` under `[regions]` and restart the service. The region URLs then return 404 and no cache folder is created.
+
 ## No internet access
 
 - **The app never makes outbound connections.** There is no update check, no telemetry and no CDN content in the admin UI. Styles served to clients have their external URLs replaced with this server's own.

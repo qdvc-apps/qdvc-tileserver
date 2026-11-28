@@ -41,6 +41,7 @@ Then, in the admin UI under **Map assets → Styles**, choose the file and click
 | `/styles/{name}.json` | Style, rewritten to use this server |
 | `/fonts/{fontstack}/{range}.pbf` | Glyphs; for a comma-separated stack, the first font that's installed |
 | `/sprites/v4/{flavour}.json`, `.png`, `@2x.json`, `@2x.png` | Sprites |
+| `/styles/{name}/offline.zip` | The style with relative font and sprite paths, plus only the fonts it uses and its sprites, in one ZIP for offline apps. Answers `If-None-Match` with 304. |
 
 ## Client-side pieces that are not tile-server assets
 

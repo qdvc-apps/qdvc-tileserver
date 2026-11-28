@@ -10,7 +10,7 @@ from qdvc_tileserver.assets import rewrite_style
 from qdvc_tileserver.auth import hash_password, verify_password
 from qdvc_tileserver.state import StateStore
 
-from helpers import ServiceHome, file_hash
+from helpers import TEST_CLIENT_IGNORES_COOKIE_SCOPE, ServiceHome, file_hash
 
 HTTPS = "https://tiles.lan:8450"
 
@@ -344,6 +344,7 @@ class PublicEndpointTests(AppTestCase):
         self.assertIn("immutable", r.headers["Cache-Control"])
         self.assertEqual(self.get("/20261120/1/0/0.mvt").status_code, 404)
 
+    @unittest.skipIf(TEST_CLIENT_IGNORES_COOKIE_SCOPE, "this Werkzeug test client ignores cookie Path")
     def test_tile_responses_never_touch_the_admin_session(self):
         # The admin is signed in in this test client, yet tiles must not set or vary on cookies.
         r = self.get("/1/0/0.mvt", headers={"Accept-Encoding": "gzip"})

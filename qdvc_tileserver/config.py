@@ -23,6 +23,17 @@ class Config:
     leaf_cache_size: int
     b3sum: str
     upload_settle_seconds: int
+    # Offline regions (prepared-region cache under $XDG_CACHE_HOME, see regions.py).
+    region_enabled: bool = True
+    region_max_tiles: int = 4000000
+    region_max_queue: int = 8
+    region_cache_days: int = 7
+    region_cache_max_gb: float = 0.0   # 0 = no size cap
+    region_min_free_gb: float = 10.0   # a cut is refused if it would leave less free space
+
+    @property
+    def region_cache_max_bytes(self):
+        return int(self.region_cache_max_gb * 1e9) if self.region_cache_max_gb > 0 else None
 
     @property
     def inbox_dir(self) -> str:
@@ -63,6 +74,15 @@ def load_config(home: str = None) -> Config:
         except ValueError:
             return default
 
+    def get_float(section: str, key: str, default: float) -> float:
+        try:
+            return float(get(section, key, str(default)))
+        except ValueError:
+            return default
+
+    def get_bool(section: str, key: str, default: bool) -> bool:
+        return get(section, key, "true" if default else "false").lower() in ("1", "true", "yes", "on")
+
     return Config(
         home=home,
         public_url=get("server", "public_url", "").rstrip("/"),
@@ -71,4 +91,10 @@ def load_config(home: str = None) -> Config:
         leaf_cache_size=get_int("server", "leaf_cache_size", 256),
         b3sum=get("hashing", "b3sum", "b3sum"),
         upload_settle_seconds=get_int("inbox", "upload_settle_seconds", 60),
+        region_enabled=get_bool("regions", "enabled", True),
+        region_max_tiles=max(1, get_int("regions", "max_tiles", 4000000)),
+        region_max_queue=max(1, get_int("regions", "max_queue", 8)),
+        region_cache_days=max(0, get_int("regions", "cache_days", 7)),
+        region_cache_max_gb=max(0.0, get_float("regions", "cache_max_gb", 0.0)),
+        region_min_free_gb=max(0.0, get_float("regions", "min_free_gb", 10.0)),
     )

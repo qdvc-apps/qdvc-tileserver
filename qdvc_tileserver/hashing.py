@@ -195,7 +195,6 @@ class Hasher:
                 proc.kill()
                 proc.communicate()
         finally:
-            job.finished = time.time()
             if job.cancelled:
                 log.info("hash check cancelled: %s", job.filename)
             elif job.error:
@@ -206,6 +205,9 @@ class Hasher:
                 on_done(job)
             except Exception:
                 log.exception("failed to record hash result for %s", job.filename)
+            # Mark the job finished only once its result is recorded, so anything that sees
+            # "not running" (the dashboard, the Switch button, tests) also sees the result.
+            job.finished = time.time()
 
 
 def _fadvise(fd: int, offset: int, length: int, advice: str) -> None:

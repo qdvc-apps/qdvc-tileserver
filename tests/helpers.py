@@ -11,7 +11,14 @@ import sys
 import tempfile
 import time
 
+import werkzeug.test
+
 from qdvc_tileserver.config import Config
+
+# Werkzeug < 2.3 (e.g. 2.0.3 on AlmaLinux 9, 2.0.2 on Ubuntu 22.04): the test client sends
+# every cookie with every request, ignoring Path and Domain. Browsers don't, so tests that
+# depend on cookie scoping are skipped there (the behaviour is checked with curl instead).
+TEST_CLIENT_IGNORES_COOKIE_SCOPE = hasattr(werkzeug.test, "_TestCookieJar")
 
 from pmtiles_writer import write_pmtiles
 
@@ -45,6 +52,8 @@ class ServiceHome:
         self.root = tempfile.mkdtemp(prefix="qdvc-test-")
         for sub in ("inbox", "data", "assets", "config", "state", "tls"):
             os.makedirs(os.path.join(self.root, sub))
+        # The region cache follows $XDG_CACHE_HOME; keep tests out of the real ~/.cache.
+        os.environ["XDG_CACHE_HOME"] = os.path.join(self.root, "cache")
         self.b3sum = os.path.join(self.root, "fake-b3sum")
         with open(self.b3sum, "w") as f:
             f.write(FAKE_B3SUM)

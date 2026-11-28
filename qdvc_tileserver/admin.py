@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
 
-from . import __version__, asset_upload, certinfo
+from . import __version__, asset_upload, certinfo, region_admin
 from .assets import available_fonts, available_sprites, available_styles
 from .auth import (LoginThrottle, credential_fingerprint, hash_password, new_setup_code,
                    setup_code_matches, validate_new_credentials, verify_password)
@@ -234,6 +234,7 @@ def dashboard():
         base=base_url(),
         ext=ext,
         home=config().home,
+        **region_admin.card_context(current_app.extensions["qdvc"].get("regions")),
     )
 
 
@@ -279,6 +280,9 @@ def activate():
     try:
         if request.method == "POST":
             active = datasets().activate(filename)
+            cache = current_app.extensions["qdvc"].get("regions")
+            if cache is not None:
+                cache.expire()          # regions prepared from the previous dataset go at once
             flash("Now serving %s. Clients see it on their next request." % active.name, "ok")
             return redirect(url_for("admin.dashboard"))
         context = _confirm_context(filename)
@@ -288,6 +292,11 @@ def activate():
     except (DatasetError, OSError) as exc:
         flash(str(exc), "error")
         return redirect(url_for("admin.dashboard"))
+
+
+@bp.post("/regions/clear")
+def clear_region_cache():
+    return region_admin.clear(current_app.extensions["qdvc"].get("regions"))
 
 
 @bp.route("/delete", methods=["GET", "POST"])

@@ -25,7 +25,7 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
     <dt>Zoom</dt><dd>{{ active.summary.min_zoom }}–{{ active.summary.max_zoom }} ({{ active.summary.tile_type }}, {{ active.summary.tile_compression }})</dd>
     <dt>Size</dt><dd>{{ active.summary.size_bytes | filesize }}</dd>
     <dt>Activated</dt><dd>{{ active.activated_at | localtime }}</dd>
-    <dt>BLAKE3</dt><dd><code class="wrap">{{ active.blake3 or "—" }}</code></dd>
+    <dt>BLAKE3</dt><dd><code class="wrap">{{ active.blake3 or "—" }}</code>{% if active.blake3_partial %}<br><span class="meta">Checked against the short hash from the builds page.</span>{% endif %}</dd>
   </dl>
   <h3>URLs for client apps</h3>
   <dl class="facts urls">
@@ -78,15 +78,20 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
       {% if item.summary %}<p class="meta">{{ summary_line(item.summary) }}</p>{% endif %}
       {% if item.major_change %}<p class="flash warn">Basemap major version differs from the live dataset ({{ active.summary.basemap_version }} → {{ item.summary.basemap_version }}). Downstream styles may need updating.</p>{% endif %}
       {% if item.message %}<p class="meta">{{ item.message }}</p>{% endif %}
+      {% if item.status == "verified" %}
+      <p class="meta">{% if item.record.partial %}Matched the first {{ item.record.expected | length }} of 64 characters (<code>b3:{{ item.record.expected }}</code>), as shown on the Protomaps builds page.{% else %}Matched all 64 characters.{% endif %}</p>
+      {% endif %}
       {% if item.status == "mismatch" %}
-      <p class="meta">Expected <code class="wrap">{{ item.record.expected }}</code><br>Computed <code class="wrap">{{ item.record.computed }}</code></p>
+      {% set n = item.record.expected | length %}
+      <p class="meta">Expected{% if n < 64 %} (first {{ n }} characters){% endif %} <code class="wrap">{{ item.record.expected }}</code><br>
+        Computed <code class="wrap">{{ item.record.computed }}</code></p>
       <p class="meta">The file is corrupt or incomplete, or the wrong hash was entered. Re-upload it, or re-enter the hash.</p>
       {% endif %}
       {% if item.status in ("ready", "mismatch", "error") and b3sum %}
       <form method="post" action="{{ url_for('admin.check') }}" class="row">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="file" value="{{ item.filename }}">
-        <input name="expected" placeholder="Paste the BLAKE3 hash from the Protomaps builds page" required autocomplete="off" spellcheck="false" {% if job and job.running %}disabled{% endif %}>
+        <input name="expected" placeholder="Paste the b3: value (or the whole row) from the Protomaps builds page" required autocomplete="off" spellcheck="false" {% if job and job.running %}disabled{% endif %}>
         <button type="submit" {% if job and job.running %}disabled{% endif %}>Check hash</button>
       </form>
       {% endif %}
@@ -119,7 +124,7 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
       <td>{{ d.name }}{% if d.current %} <span class="badge live">live</span>{% endif %}</td>
       <td class="nowrap">{{ d.size | filesize }}</td>
       <td class="meta">{{ summary_line(d.summary) }}</td>
-      <td>{{ "OK" if d.verified else "not verified" }}</td>
+      <td>{% if d.verified %}OK{% if d.record.partial %} <span class="meta">(short)</span>{% endif %}{% else %}not verified{% endif %}</td>
       <td>
         {% if not d.current %}<div class="actions tight">
           {% if d.verified %}<a class="button" href="{{ url_for('admin.activate', file=d.filename) }}">Switch to…</a>{% endif %}

@@ -239,12 +239,39 @@ class UpdateFlowTests(AppTestCase):
 
     def test_hash_accepts_b3sum_line_and_rejects_garbage(self):
         path = self.home.add_inbox_build("20261127.pmtiles")
-        r = self.post("/admin/check", {"file": "20261127.pmtiles", "expected": "not-a-hash"},
+        r = self.post("/admin/check", {"file": "20261127.pmtiles", "expected": "md5:a52ab90b"},
                       follow_redirects=True)
-        self.assertIn(b"look like a BLAKE3 hash", r.data)
+        self.assertIn(b"That is the MD5 hash", r.data)
         line = file_hash(path).upper() + "  20261127.pmtiles"
         self.post("/admin/check", {"file": "20261127.pmtiles", "expected": line})
         self.assertTrue(self.wait_for_hash().matched)
+
+    def test_short_hash_from_builds_page_row(self):
+        path = self.home.add_inbox_build("20261128.pmtiles")
+        full = file_hash(path)
+        prefix = full[:8]
+        row = "20261128.pmtiles\t4,5\t4.15.2\t130.27 GiB\tmd5:a52ab90b b3:" + prefix
+        self.post("/admin/check", {"file": "20261128.pmtiles", "expected": row})
+        job = self.wait_for_hash()
+        self.assertTrue(job.matched and job.partial)
+        page = self.get("/admin/").data.decode()
+        self.assertIn("Hash OK", page)
+        self.assertIn("Matched the first 8 of 64 characters", page)
+        self.assertIn("first 8 of 64 characters match", self.get("/admin/activate?file=20261128.pmtiles").data.decode())
+        self.assertEqual(self.post("/admin/activate", {"file": "20261128.pmtiles"}).status_code, 302)
+        info = self.get("/dataset").get_json()
+        self.assertEqual(info["name"], "20261128")
+        self.assertEqual(info["blake3"], full)  # the full computed hash is recorded
+        self.assertIn("short hash from the builds page", self.get("/admin/").data.decode())
+
+    def test_wrong_short_hash_is_a_mismatch(self):
+        path = self.home.add_inbox_build("20261128.pmtiles")
+        wrong = "0" * 8 if not file_hash(path).startswith("0" * 8) else "1" * 8
+        self.post("/admin/check", {"file": "20261128.pmtiles", "expected": "b3:" + wrong})
+        self.assertFalse(self.wait_for_hash().matched)
+        page = self.get("/admin/").data.decode()
+        self.assertIn("Hash MISMATCH", page)
+        self.assertIn("first 8 characters", page)
 
     def test_file_changed_after_check_needs_recheck(self):
         path = self.home.add_inbox_build("20261127.pmtiles")

@@ -10,7 +10,10 @@ Started 2026-11-28. Records what was decided and why. For setup, see [install.md
 - **Config is INI** (`configparser`), because `tomllib` needs Python 3.11. State the app writes is JSON.
 - **No third-party HTML, CSS or JS.** The admin UI is hand-written HTML and CSS with no JavaScript. A meta refresh updates the page during a hash check. There is no preview map.
 - **Single admin account,** created on first run with a one-time setup code that is printed to the service log.
-- **The hash is pasted in by hand,** copied from the Protomaps builds page. Either a bare hash or a `b3sum` output line is accepted.
+- **The hash is pasted in by hand,** copied from the Protomaps builds page. The page's table shows only the first 8 hex characters of each BLAKE3 hash (`b3:d78ac30a`); the full value is only in a hover tooltip and in `builds.json`.
+  - **Accepted input:** a full 64-character hash, `b3sum` output, a `b3:` value or a whole table row.
+  - **Short input** (8–63 characters) is checked as a prefix of the computed hash and labelled as a short check throughout the UI.
+  - **The full computed hash is always recorded.**
 - **`.local` names via Avahi.** Avahi publishes the host name; the app's part is getting three things right:
   - It listens on IPv6 as well as IPv4, since Avahi publishes both.
   - The install guide puts the `.local` name in the certificate.

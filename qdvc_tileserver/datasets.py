@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import Config
-from .hashing import Hasher, HashJob, normalize_expected_hash
+from .hashing import Hasher, HashInputError, HashJob, parse_expected_hash
 from .pmtiles import PMTilesError, PMTilesReader, summarize
 from .state import StateStore
 
@@ -49,6 +49,7 @@ class Active:
     summary: Dict[str, Any]
     activated_at: Optional[str]
     blake3: Optional[str]
+    blake3_partial: bool = False
 
     @property
     def name(self) -> str:
@@ -86,7 +87,8 @@ class DatasetManager:
             return
         record = state.get("files", {}).get(filename, {})
         self._active = Active(filename, reader, summarize(reader),
-                              state.get("activated_at"), record.get("computed"))
+                              state.get("activated_at"), record.get("computed"),
+                              bool(record.get("partial")))
         self.load_error = None
         log.info("serving dataset %s", filename)
 
@@ -135,6 +137,7 @@ class DatasetManager:
                 "expected": job.expected,
                 "computed": job.computed,
                 "verified": bool(job.matched and not job.error),
+                "partial": job.partial,
                 "error": job.error,
                 "checked_at": now_iso(),
                 "summary": summary if isinstance(summary, dict) else None,
@@ -248,9 +251,10 @@ class DatasetManager:
 
     def start_check(self, filename: str, expected_text: str) -> HashJob:
         self._check_name(filename)
-        expected = normalize_expected_hash(expected_text)
-        if expected is None:
-            raise DatasetError("That doesn't look like a BLAKE3 hash (64 hexadecimal characters).")
+        try:
+            expected = parse_expected_hash(expected_text)
+        except HashInputError as exc:
+            raise DatasetError(str(exc))
         path = os.path.join(self.config.inbox_dir, filename)
         try:
             st = os.stat(path)
@@ -310,7 +314,8 @@ class DatasetManager:
 
             self.store.update(apply)
             # Swapping the reference is atomic; requests in flight keep the old reader.
-            self._active = Active(filename, reader, summarize(reader), activated_at, record.get("computed"))
+            self._active = Active(filename, reader, summarize(reader), activated_at,
+                                  record.get("computed"), bool(record.get("partial")))
             self.load_error = None
             log.info("activated dataset %s (previous: %s)", filename, previous)
             return self._active

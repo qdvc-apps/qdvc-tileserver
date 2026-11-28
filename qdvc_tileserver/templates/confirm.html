@@ -8,7 +8,8 @@
     <dt>Currently serving</dt><dd>{{ active.name if active else "nothing" }}{% if active %} (basemap {{ active.summary.basemap_version or "?" }}){% endif %}</dd>
     <dt>Switch to</dt><dd>{{ name }}{% if summary %} (basemap {{ summary.basemap_version or "?" }}, OSM {{ summary.osm_replication_time | localtime }}){% endif %}</dd>
     <dt>Size</dt><dd>{{ size | filesize }}</dd>
-    <dt>BLAKE3</dt><dd><code class="wrap">{{ record.computed if record else "—" }}</code> (verified)</dd>
+    <dt>BLAKE3</dt><dd><code class="wrap">{{ record.computed if record else "—" }}</code><br>
+      <span class="meta">{% if record and record.partial %}Verified: first {{ record.expected | length }} of 64 characters match the builds page.{% else %}Verified: all 64 characters match.{% endif %}</span></dd>
   </dl>
   {% if major_change %}<p class="flash warn">The basemap major version changes. Check that downstream styles are compatible before switching.</p>{% endif %}
   <p>The switch is instant and needs no restart. {% if where == "inbox" %}The file moves from the inbox to the data folder.{% endif %}

@@ -260,8 +260,28 @@ rsync -t --perms --chmod=F640 --partial-dir=.rsync-partial --progress \
 
 Then, in the admin UI:
 
-1. Paste the build's BLAKE3 hash from the Protomaps builds page and click **Check hash**.
+1. Paste the build's BLAKE3 hash and click **Check hash** (see below for what to paste).
 2. When it reports **Hash OK**, choose **Switch to this build…** and confirm. The switch is instant and needs no restart.
+
+### What to paste as the hash
+
+The Protomaps builds page shows only the **first 8 characters** of each hash, for example:
+
+```
+20261128.pmtiles   4,5   4.15.2   130.27 GiB   md5:a52ab90b b3:d78ac30a
+```
+
+The full value appears only as a hover tooltip, which browsers won't let you copy. The admin UI accepts either:
+
+- **The `b3:` value, or the whole row.** The UI picks out the `b3:` part and checks that the file's BLAKE3 hash **starts with** those 8 characters. The odds of a corrupted or incomplete file matching by chance are about 1 in 4 billion, so this is a sound check that the upload arrived intact. It isn't proof against deliberate tampering, and the dashboard labels it as a short check.
+- **The full 64-character hash.** This is an exact check. Get it on a computer with internet access from the builds list the page itself loads:
+  ```bash
+  curl -s https://build-metadata.protomaps.dev/builds.json | python3 -c \
+    'import json,sys; print(next(b["b3sum"] for b in json.load(sys.stdin) if b["key"]=="20261128.pmtiles"))'
+  ```
+  You can also open that URL in Firefox and type the build name into its JSON filter box. If you've installed `b3sum` on your desktop, `b3sum 20261128.pmtiles` gives the same value for your downloaded copy.
+
+Either way, the dashboard records the full hash computed on the server. It appears in `/dataset` so client apps can see exactly which file is being served.
 
 If the web UI reports a file as **Not readable**, fix it on the server as yourself. The service can't do this itself because it doesn't own the file:
 

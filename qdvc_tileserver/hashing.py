@@ -20,16 +20,51 @@ from typing import Callable, Optional
 log = logging.getLogger("qdvc_tileserver")
 
 CHUNK = 8 * 1024 * 1024
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+FULL_LENGTH = 64
+MIN_PREFIX = 8  # what the Protomaps builds page displays
+_HEX = re.compile(r"^[0-9a-f]+$")
+_LABELLED = re.compile(r"\bb3:\s*([0-9A-Fa-f]+)", re.IGNORECASE)
 
 
-def normalize_expected_hash(text: str) -> Optional[str]:
-    """Accept a bare hash or `b3sum` output ("<hash>  <name>"). Return lowercase hex or None."""
+class HashInputError(ValueError):
+    """The pasted text doesn't contain a usable BLAKE3 hash."""
+
+
+def parse_b3sum_output(text: str) -> Optional[str]:
+    """Parse `b3sum` output ("<64 hex>  <name>"); None unless it is a full hash."""
     token = (text or "").strip().split()
     if not token:
         return None
     candidate = token[0].lower()
-    return candidate if _HEX64.match(candidate) else None
+    return candidate if len(candidate) == FULL_LENGTH and _HEX.match(candidate) else None
+
+
+def parse_expected_hash(text: str) -> str:
+    """Extract the expected BLAKE3 hash (or its leading characters) from pasted text.
+
+    Accepts a full 64-character hash, `b3sum` output, a `b3:xxxxxxxx` value or a
+    whole row copied from the Protomaps builds page, whose table shows only the
+    first 8 characters of each hash. Returns lowercase hex, 8-64 characters.
+    """
+    text = (text or "").strip()
+    if not text:
+        raise HashInputError("Paste the BLAKE3 hash first.")
+    labelled = _LABELLED.findall(text)
+    if labelled:
+        candidates = labelled
+    else:
+        if re.search(r"\bmd5:", text, re.IGNORECASE):
+            raise HashInputError("That is the MD5 hash. Paste the b3: value (BLAKE3) instead.")
+        candidates = [t for t in text.split() if _HEX.match(t.lower()) and len(t) >= MIN_PREFIX]
+    if len(candidates) != 1:
+        raise HashInputError("Couldn't find exactly one BLAKE3 hash in that text. Paste just the b3: value.")
+    value = candidates[0].lower()
+    if len(value) < MIN_PREFIX:
+        raise HashInputError("That hash is too short: at least the %d characters shown on the "
+                             "Protomaps builds page are needed." % MIN_PREFIX)
+    if len(value) > FULL_LENGTH:
+        raise HashInputError("That is longer than a BLAKE3 hash (%d characters)." % FULL_LENGTH)
+    return value
 
 
 def find_b3sum(configured: str) -> Optional[str]:
@@ -69,7 +104,12 @@ class HashJob:
 
     @property
     def matched(self) -> bool:
-        return self.computed is not None and self.computed == self.expected
+        """True if the computed hash equals the expected one, or starts with the expected prefix."""
+        return self.computed is not None and self.computed.startswith(self.expected)
+
+    @property
+    def partial(self) -> bool:
+        return len(self.expected) < FULL_LENGTH
 
 
 class Hasher:
@@ -144,7 +184,7 @@ class Hasher:
                 out, err = proc.communicate()
                 if proc.returncode != 0:
                     raise RuntimeError("b3sum failed: " + err.decode("utf-8", "replace").strip())
-                job.computed = normalize_expected_hash(out.decode("ascii", "replace"))
+                job.computed = parse_b3sum_output(out.decode("ascii", "replace"))
                 if job.computed is None:
                     raise RuntimeError("unexpected b3sum output: %r" % out[:100])
                 if job.done != job.total:

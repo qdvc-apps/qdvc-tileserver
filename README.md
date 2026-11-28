@@ -1,7 +1,7 @@
 # QDVC Tileserver
 
 > [!IMPORTANT]
-> This is a dedicated tileserver **specifically for QDVC applications**, using `pmtiles` format 'behind the scenes'. Whilst it also incidentally serves dataset-agnostic tile URLs like `https://tileserver.local:8450/{z}/{x}/{y}.mvt`, it has specific functionalities custom-built for QDVC applications.
+> This is a dedicated tileserver **specifically for QDVC applications**, using `pmtiles` format 'behind the scenes'. Whilst it also incidentally serves dataset-agnostic tile URLs like `<SERVER>/{z}/{x}/{y}.mvt`, it has specific functionalities custom-built for QDVC applications.
 
 ## Overview
 

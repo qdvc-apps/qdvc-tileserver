@@ -1,6 +1,11 @@
 # QDVC Tileserver
 
-A lightweight Flask app, run as a systemd service on Linux, that serves tiles from a single locally stored PMTiles archive (for example a Protomaps daily planet build) over HTTPS on an off-grid LAN.
+> [!IMPORTANT]
+> This is a dedicated tileserver **specifically for QDVC applications**. Whilst it also incidentally serves dataset-agnostic tile URLs like `https://tileserver.local:8450/{z}/{x}/{y}.mvt`, it has specific functionalities custom-built for QDVC applications.
+
+## Overview
+
+This is a lightweight Flask app, run as a systemd service on Linux, that serves tiles from a single locally stored PMTiles archive (for example a Protomaps daily planet build) over HTTPS on an off-grid LAN.
 
 - **Dataset-agnostic tile URLs:** `https://tileserver.local:8450/{z}/{x}/{y}.mvt`.
 - **`/dataset`** tells clients which build is live; every tile response carries an `X-QDVC-Dataset` header.

@@ -1,0 +1,242 @@
+diff --git a/deploy/config.ini.example b/deploy/config.ini.example
+index 2a5f596..dabd8f5 100644
+--- a/deploy/config.ini.example
++++ b/deploy/config.ini.example
+@@ -26,3 +26,17 @@ upload_settle_seconds = 60
+ [hashing]
+ # Name or full path of the BLAKE3 command.
+ b3sum = b3sum
++
++[regions]
++# Let client apps request offline regions (cut from the live dataset). Off = /<dataset>/regions/... return 404.
++enabled = true
++# Largest region one request may ask for (tiles, all zoom levels; ~a large country at z15).
++max_tiles = 4000000
++# Regions waiting or being cut at once; further requests get 429 until one finishes.
++max_queue = 8
++# Prepared regions are a disposable cache in ~/.cache/qdvc-tileserver/regions (XDG_CACHE_HOME).
++# One is removed when the client confirms it has the file, when another dataset goes live, or
++# when nobody has downloaded it for this many days (0 = only on confirmation or "Clear cache").
++cache_days = 7
++# Upper limit for the cache in GB; least recently downloaded regions go first. 0 = no limit.
++cache_max_gb = 0
+diff --git a/qdvc_tileserver/admin.py b/qdvc_tileserver/admin.py
+index 8b3607a..867a49f 100644
+--- a/qdvc_tileserver/admin.py
++++ b/qdvc_tileserver/admin.py
+@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
+ from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
+                    request, session, url_for)
+ 
+-from . import __version__, asset_upload, certinfo
++from . import __version__, asset_upload, certinfo, region_admin
+ from .assets import available_fonts, available_sprites, available_styles
+ from .auth import (LoginThrottle, credential_fingerprint, hash_password, new_setup_code,
+                    setup_code_matches, validate_new_credentials, verify_password)
+@@ -234,6 +234,7 @@ def dashboard():
+         base=base_url(),
+         ext=ext,
+         home=config().home,
++        **region_admin.card_context(current_app.extensions["qdvc"].get("regions")),
+     )
+ 
+ 
+@@ -279,6 +280,9 @@ def activate():
+     try:
+         if request.method == "POST":
+             active = datasets().activate(filename)
++            cache = current_app.extensions["qdvc"].get("regions")
++            if cache is not None:
++                cache.expire()          # regions prepared from the previous dataset go at once
+             flash("Now serving %s. Clients see it on their next request." % active.name, "ok")
+             return redirect(url_for("admin.dashboard"))
+         context = _confirm_context(filename)
+@@ -290,6 +294,11 @@ def activate():
+         return redirect(url_for("admin.dashboard"))
+ 
+ 
++@bp.post("/regions/clear")
++def clear_region_cache():
++    return region_admin.clear(current_app.extensions["qdvc"].get("regions"))
++
++
+ @bp.route("/delete", methods=["GET", "POST"])
+ def delete():
+     filename = request.values.get("file", "")
+diff --git a/qdvc_tileserver/app.py b/qdvc_tileserver/app.py
+index ebda3ec..e0b8f22 100644
+--- a/qdvc_tileserver/app.py
++++ b/qdvc_tileserver/app.py
+@@ -18,13 +18,13 @@ from typing import Any, Dict, Optional
+ 
+ from flask import Flask, request
+ 
+-from . import admin, assets, public
++from . import admin, assets, public, regions, regions_api
+ from .config import Config, load_config
+ from .datasets import DatasetManager
+ from .hashing import Hasher
+ from .state import StateStore
+ 
+-PUBLIC_BLUEPRINTS = {"public", "assets"}
++PUBLIC_BLUEPRINTS = {"public", "assets", "regions_api"}
+ HTML_SECURITY_HEADERS = {
+     "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; "
+                                "form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+@@ -80,8 +80,18 @@ def create_app(config: Optional[Config] = None) -> Flask:
+     app.extensions["qdvc"] = {"config": config, "store": store, "hasher": hasher,
+                               "datasets": manager}
+ 
++    if config.region_enabled:
++        cache = regions.RegionCache(regions.cache_root(), lambda: manager.active,
++                                    max_tiles=config.region_max_tiles,
++                                    max_queue=config.region_max_queue,
++                                    cache_days=config.region_cache_days,
++                                    max_bytes=config.region_cache_max_bytes)
++        cache.start_janitor()
++        app.extensions["qdvc"]["regions"] = cache
++
+     app.register_blueprint(public.bp)
+     app.register_blueprint(assets.bp)
++    app.register_blueprint(regions_api.bp)
+     admin.init_app(app)
+ 
+     app.add_template_filter(_filesize, "filesize")
+@@ -99,7 +109,7 @@ def create_app(config: Optional[Config] = None) -> Flask:
+                     response.headers["Access-Control-Allow-Headers"] = "*"
+                     response.headers["Access-Control-Max-Age"] = "86400"
+             active = manager.active
+-            if active is not None and request.blueprint == "public":
++            if active is not None and request.blueprint in ("public", "regions_api"):
+                 response.headers["X-QDVC-Dataset"] = active.name
+         if response.mimetype == "text/html":
+             for key, value in HTML_SECURITY_HEADERS.items():
+diff --git a/qdvc_tileserver/assets.py b/qdvc_tileserver/assets.py
+index 8365ce4..cd1cbd1 100644
+--- a/qdvc_tileserver/assets.py
++++ b/qdvc_tileserver/assets.py
+@@ -3,14 +3,16 @@
+ from __future__ import annotations
+ 
+ import copy
++import hashlib
+ import json
+ import os
+ import re
+ from typing import Any, Dict, List
+ 
+-from flask import Blueprint, jsonify, send_file
++from flask import Blueprint, Response, jsonify, request, send_file
+ 
+-from .web_common import base_url, config, json_error
++from . import offline_bundle
++from .web_common import base_url, config, json_error, store
+ 
+ bp = Blueprint("assets", __name__)
+ 
+@@ -111,6 +113,32 @@ def style(name: str):
+     return response
+ 
+ 
++@bp.get("/styles/<name>/offline.zip")
++def style_bundle(name: str):
++    """The style plus the fonts and sprites it uses, in one deterministic ZIP for offline use."""
++    if not _STYLE_RE.match(name):
++        return json_error(404, "Unknown style.")
++    try:
++        with open(_assets_path("styles", name + ".json"), "r", encoding="utf-8") as f:
++            doc = json.load(f)
++    except (FileNotFoundError, ValueError):
++        return json_error(404, "Unknown style.")
++    if not isinstance(doc, dict):
++        return json_error(404, "Unknown style.")
++    style_doc = rewrite_style(doc, base_url(), default_sprite=name)   # sources → this TileJSON
++    sprite = style_doc.get("sprite")
++    sprite = sprite[0].get("url") if isinstance(sprite, list) and sprite and isinstance(sprite[0], dict) else sprite
++    match = _SPRITE_URL_RE.search(str(sprite or ""))
++    commit = (store().read().get("assets") or {}).get("commit")
++    data = offline_bundle.build_bundle(style_doc, name, config().assets_dir,
++                                       "%s/%s" % match.groups() if match else None, commit)
++    response = Response(data, mimetype="application/zip")
++    response.set_etag(hashlib.sha256(data).hexdigest())
++    response.headers["Content-Disposition"] = 'attachment; filename="%s-offline.zip"' % name
++    response.headers["Cache-Control"] = "no-cache"
++    return response.make_conditional(request)
++
++
+ def _local_sprite_url(url: Any, base: str, default_name: str) -> str:
+     match = _SPRITE_URL_RE.search(str(url).split("?")[0])
+     if match:
+diff --git a/qdvc_tileserver/config.py b/qdvc_tileserver/config.py
+index 543d302..61b33fe 100644
+--- a/qdvc_tileserver/config.py
++++ b/qdvc_tileserver/config.py
+@@ -23,6 +23,16 @@ class Config:
+     leaf_cache_size: int
+     b3sum: str
+     upload_settle_seconds: int
++    # Offline regions (prepared-region cache under $XDG_CACHE_HOME, see regions.py).
++    region_enabled: bool = True
++    region_max_tiles: int = 4000000
++    region_max_queue: int = 8
++    region_cache_days: int = 7
++    region_cache_max_gb: float = 0.0   # 0 = no size cap
++
++    @property
++    def region_cache_max_bytes(self):
++        return int(self.region_cache_max_gb * 1e9) if self.region_cache_max_gb > 0 else None
+ 
+     @property
+     def inbox_dir(self) -> str:
+@@ -63,6 +73,15 @@ def load_config(home: str = None) -> Config:
+         except ValueError:
+             return default
+ 
++    def get_float(section: str, key: str, default: float) -> float:
++        try:
++            return float(get(section, key, str(default)))
++        except ValueError:
++            return default
++
++    def get_bool(section: str, key: str, default: bool) -> bool:
++        return get(section, key, "true" if default else "false").lower() in ("1", "true", "yes", "on")
++
+     return Config(
+         home=home,
+         public_url=get("server", "public_url", "").rstrip("/"),
+@@ -71,4 +90,9 @@ def load_config(home: str = None) -> Config:
+         leaf_cache_size=get_int("server", "leaf_cache_size", 256),
+         b3sum=get("hashing", "b3sum", "b3sum"),
+         upload_settle_seconds=get_int("inbox", "upload_settle_seconds", 60),
++        region_enabled=get_bool("regions", "enabled", True),
++        region_max_tiles=max(1, get_int("regions", "max_tiles", 4000000)),
++        region_max_queue=max(1, get_int("regions", "max_queue", 8)),
++        region_cache_days=max(0, get_int("regions", "cache_days", 7)),
++        region_cache_max_gb=max(0.0, get_float("regions", "cache_max_gb", 0.0)),
+     )
+diff --git a/qdvc_tileserver/templates/dashboard.html b/qdvc_tileserver/templates/dashboard.html
+index 12be795..b7a70f4 100644
+--- a/qdvc_tileserver/templates/dashboard.html
++++ b/qdvc_tileserver/templates/dashboard.html
+@@ -182,6 +182,8 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
+   <p class="meta">Uploading a style with an existing name replaces it. Font, sprite and tile URLs inside the style are pointed at this server automatically. See docs/fonts-and-sprites.md for where to get style files.</p>
+ </section>
+ 
++{% include "region_card.html" %}
++
+ <section class="card">
+   <h2>Certificate</h2>
+   {% if cert %}
+diff --git a/tests/helpers.py b/tests/helpers.py
+index bc376c6..0b043e5 100644
+--- a/tests/helpers.py
++++ b/tests/helpers.py
+@@ -45,6 +45,8 @@ class ServiceHome:
+         self.root = tempfile.mkdtemp(prefix="qdvc-test-")
+         for sub in ("inbox", "data", "assets", "config", "state", "tls"):
+             os.makedirs(os.path.join(self.root, sub))
++        # The region cache follows $XDG_CACHE_HOME; keep tests out of the real ~/.cache.
++        os.environ["XDG_CACHE_HOME"] = os.path.join(self.root, "cache")
+         self.b3sum = os.path.join(self.root, "fake-b3sum")
+         with open(self.b3sum, "w") as f:
+             f.write(FAKE_B3SUM)

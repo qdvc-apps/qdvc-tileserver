@@ -1,7 +1,7 @@
 # QDVC Tileserver
 
 > [!IMPORTANT]
-> This is a dedicated tileserver **specifically for QDVC applications**, using `pmtiles` format 'behind the scenes'. Whilst it also incidentally serves dataset-agnostic tile URLs like `<SERVER>/{z}/{x}/{y}.mvt`, it has specific functionalities custom-built for QDVC applications.
+> QDVC Tileserver is a dedicated tileserver **specifically for QDVC applications**. It uses **[pmtiles](https://docs.protomaps.com/pmtiles/) format** both for the underlying full-Earth dataset as well as for responses to specific requests (e.g., for regions of a map). Whilst a QDVC Tileserver instance can also be used as an classic tile server through requests like `<SERVER>/{z}/{x}/{y}.mvt`, it has specific functionalities custom-built for QDVC applications.
 
 ## Overview
 

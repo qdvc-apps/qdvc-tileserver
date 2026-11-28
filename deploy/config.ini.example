@@ -1,0 +1,28 @@
+# QDVC Tileserver configuration.
+# Copy to /home/qdvc-tileserver/config/config.ini. Every setting is optional.
+# The port and certificate paths are set in the systemd unit, not here.
+# Restart the service after changing this file: sudo systemctl restart qdvc-tileserver
+
+[server]
+# Base URL written into TileJSON, /dataset and styles. Leave empty to use the
+# host name each client used to reach the server (fine on a LAN).
+# public_url = https://tiles.lan:8450
+
+# Value of the Access-Control-Allow-Origin header on public endpoints.
+# "*" lets any browser app on the LAN use the tiles. Empty disables CORS headers.
+cors_allow_origin = *
+
+# Browser cache lifetime (seconds) for tiles at the unversioned URL.
+# Versioned URLs (/<dataset>/{z}/{x}/{y}.mvt, used by TileJSON) are cached for a year.
+tile_cache_max_age = 3600
+
+# How many leaf directories to keep decoded in memory (roughly 50-150 KB each).
+leaf_cache_size = 256
+
+[inbox]
+# A file modified more recently than this is treated as still uploading.
+upload_settle_seconds = 60
+
+[hashing]
+# Name or full path of the BLAKE3 command.
+b3sum = b3sum

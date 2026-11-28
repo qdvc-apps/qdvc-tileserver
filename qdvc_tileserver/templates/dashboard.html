@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · QDVC Tileserver{% endblock %}
+{% macro summary_line(s) -%}
+  {% if s %}basemap {{ s.basemap_version or "?" }} · OSM {{ s.osm_replication_time | localtime }} · zoom {{ s.min_zoom }}–{{ s.max_zoom }} · {{ s.tile_type }}{% endif %}
+{%- endmacro %}
+{% block content %}
+
+<section class="card">
+  <h2>Now serving</h2>
+  {% if load_error %}<p class="flash error">{{ load_error }}</p>{% endif %}
+  {% if active %}
+  <p class="big">{{ active.name }}</p>
+  <dl class="facts">
+    <dt>Basemap version</dt><dd>{{ active.summary.basemap_version or "not stated in metadata" }}</dd>
+    <dt>OSM data as of</dt><dd>{{ active.summary.osm_replication_time | localtime }}</dd>
+    <dt>Zoom</dt><dd>{{ active.summary.min_zoom }}–{{ active.summary.max_zoom }} ({{ active.summary.tile_type }}, {{ active.summary.tile_compression }})</dd>
+    <dt>Size</dt><dd>{{ active.summary.size_bytes | filesize }}</dd>
+    <dt>Activated</dt><dd>{{ active.activated_at | localtime }}</dd>
+    <dt>BLAKE3</dt><dd><code class="wrap">{{ active.blake3 or "—" }}</code></dd>
+  </dl>
+  <h3>URLs for client apps</h3>
+  <dl class="facts urls">
+    <dt>Tiles</dt><dd><code>{{ base }}/{z}/{x}/{y}.{{ ext }}</code></dd>
+    <dt>TileJSON</dt><dd><code>{{ base }}/tiles.json</code></dd>
+    <dt>Dataset info</dt><dd><code>{{ base }}/dataset</code></dd>
+    {% for s in styles %}<dt>Style</dt><dd><code>{{ base }}/styles/{{ s }}.json</code></dd>{% endfor %}
+  </dl>
+  {% else %}
+  <p>No dataset is active yet. Upload a <code>.pmtiles</code> build to the inbox, check its hash, then activate it.</p>
+  {% endif %}
+</section>
+
+{% if job and job.running %}
+<section class="card job">
+  <h2>Checking {{ job.filename }}</h2>
+  <progress max="100" value="{{ '%.1f' % job.percent }}">{{ '%.0f' % job.percent }}%</progress>
+  <p>{{ '%.1f' % job.percent }}% · {{ job.done | filesize }} of {{ job.total | filesize }} · about {{ job.eta_seconds | duration }} left</p>
+  <form method="post" action="{{ url_for('admin.cancel_check') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <button type="submit" class="secondary">Cancel check</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Inbox</h2>
+  {% if not b3sum %}<p class="flash error">The <code>b3sum</code> command is not installed, so hashes cannot be checked. See docs/install.md.</p>{% endif %}
+  {% if not inbox_exists %}<p class="flash error">The inbox folder <code>{{ home }}/inbox</code> does not exist. See docs/server-setup.md.</p>{% endif %}
+  {% if inbox %}
+  <ul class="items">
+  {% for item in inbox %}
+    <li class="item status-{{ item.status }}">
+      <div class="item-head">
+        <span class="fname">{{ item.filename }}</span>
+        <span class="size">{{ item.size | filesize }}</span>
+        <span class="badge">
+          {%- if item.status == "uploading" %}Uploading
+          {%- elif item.status == "unreadable" %}Not readable
+          {%- elif item.status == "invalid" %}Not a valid archive
+          {%- elif item.status == "bad-name" %}Bad file name
+          {%- elif item.status == "ready" %}Needs hash check
+          {%- elif item.status == "checking" %}Checking…
+          {%- elif item.status == "verified" %}Hash OK
+          {%- elif item.status == "mismatch" %}Hash MISMATCH
+          {%- elif item.status == "error" %}Check failed
+          {%- endif -%}
+        </span>
+      </div>
+      {% if item.summary %}<p class="meta">{{ summary_line(item.summary) }}</p>{% endif %}
+      {% if item.major_change %}<p class="flash warn">Basemap major version differs from the live dataset ({{ active.summary.basemap_version }} → {{ item.summary.basemap_version }}). Downstream styles may need updating.</p>{% endif %}
+      {% if item.message %}<p class="meta">{{ item.message }}</p>{% endif %}
+      {% if item.status == "mismatch" %}
+      <p class="meta">Expected <code class="wrap">{{ item.record.expected }}</code><br>Computed <code class="wrap">{{ item.record.computed }}</code></p>
+      <p class="meta">The file is corrupt or incomplete, or the wrong hash was entered. Re-upload it, or re-enter the hash.</p>
+      {% endif %}
+      {% if item.status in ("ready", "mismatch", "error") and b3sum %}
+      <form method="post" action="{{ url_for('admin.check') }}" class="row">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="file" value="{{ item.filename }}">
+        <input name="expected" placeholder="Paste the BLAKE3 hash from the Protomaps builds page" required autocomplete="off" spellcheck="false" {% if job and job.running %}disabled{% endif %}>
+        <button type="submit" {% if job and job.running %}disabled{% endif %}>Check hash</button>
+      </form>
+      {% endif %}
+      <div class="actions">
+        {% if item.status == "verified" %}
+        <a class="button" href="{{ url_for('admin.activate', file=item.filename) }}">Switch to this build…</a>
+        {% endif %}
+        {% if item.status != "checking" %}
+        <a class="button danger-link" href="{{ url_for('admin.delete', file=item.filename) }}">Delete…</a>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p class="meta">Nothing waiting. Upload with:<br>
+  <code>rsync -t --perms --chmod=F640 --partial-dir=.rsync-partial --progress BUILD.pmtiles you@server:{{ home }}/inbox/</code></p>
+  {% endif %}
+  {% if ignored %}<p class="meta">Ignored (not .pmtiles): {{ ignored | join(", ") }}</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Builds on this server</h2>
+  {% if stored %}
+  <table>
+    <thead><tr><th>Build</th><th>Size</th><th>Details</th><th>Hash</th><th></th></tr></thead>
+    <tbody>
+    {% for d in stored %}
+    <tr{% if d.current %} class="current"{% endif %}>
+      <td>{{ d.name }}{% if d.current %} <span class="badge live">live</span>{% endif %}</td>
+      <td class="nowrap">{{ d.size | filesize }}</td>
+      <td class="meta">{{ summary_line(d.summary) }}</td>
+      <td>{{ "OK" if d.verified else "not verified" }}</td>
+      <td>
+        {% if not d.current %}<div class="actions tight">
+          {% if d.verified %}<a class="button" href="{{ url_for('admin.activate', file=d.filename) }}">Switch to…</a>{% endif %}
+          <a class="button danger-link" href="{{ url_for('admin.delete', file=d.filename) }}">Delete…</a>
+        </div>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="meta">No builds yet.</p>{% endif %}
+  {% if disk %}<p class="meta">Free space under {{ home }}: {{ disk.free | filesize }} of {{ disk.total | filesize }}.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Map assets</h2>
+  <dl class="facts">
+    <dt>Fonts</dt><dd>{{ fonts | join(", ") if fonts else "none (see docs/fonts-and-sprites.md)" }}</dd>
+    <dt>Sprites</dt><dd>{{ sprites | join(", ") if sprites else "none" }}</dd>
+    <dt>Styles</dt><dd>{{ styles | join(", ") if styles else "none" }}</dd>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Certificate</h2>
+  {% if cert %}
+  <p>SHA-256 fingerprint:<br><code class="wrap">{{ cert.sha256 }}</code></p>
+  <p><a href="/certificate.pem">Download the public certificate</a> for client apps to import. Compare its fingerprint with the one above.</p>
+  {% else %}<p class="flash warn">No certificate found in <code>{{ home }}/tls/cert.pem</code>.</p>{% endif %}
+</section>
+{% endblock %}

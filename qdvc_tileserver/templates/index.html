@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QDVC Tileserver</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+</head>
+<body>
+<main>
+<section class="card narrow">
+  <h1>QDVC Tileserver</h1>
+  {% if active %}
+  <p>Serving <strong>{{ active.name }}</strong>{% if active.summary.basemap_version %} (basemap {{ active.summary.basemap_version }}){% endif %}.</p>
+  {% else %}
+  <p>No dataset is active.</p>
+  {% endif %}
+  <ul>
+    <li><a href="/dataset">/dataset</a>: which build is being served</li>
+    <li><a href="/tiles.json">/tiles.json</a>: TileJSON for map clients</li>
+    <li><a href="/styles/">/styles/</a>: available MapLibre styles</li>
+    <li><a href="/certificate.pem">/certificate.pem</a>: this server's certificate</li>
+    <li><a href="/admin/">Admin</a></li>
+  </ul>
+</section>
+</main>
+<footer>QDVC Tileserver {{ version }}</footer>
+</body>
+</html>

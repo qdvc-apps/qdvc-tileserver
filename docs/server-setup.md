@@ -45,13 +45,13 @@ sudo install -d -o qdvc-tileserver -g qdvc-tileserver -m 0700 "$H/tls"
 | `inbox/` | 2770 | read, write | read, write | New `.pmtiles` uploads waiting to be checked |
 | `data/` | 2750 | read only | read, write | Checked and activated `.pmtiles` files (upstream files, unmodified) |
 | `assets/` | 2770 | read, write | read, write | Fonts, sprites and styles (see [fonts-and-sprites.md](fonts-and-sprites.md)) |
-| `config/` | 2770 | read, write | read | `config.toml`: settings you edit by hand (port, bind address, allowed LAN ranges) |
+| `config/` | 2770 | read, write | read | `config.ini`: optional settings you edit by hand (see `deploy/config.ini.example`) |
 | `state/` | 0700 | none | read, write | `state.json`: admin password hash, session secret, hash-check results, current dataset |
 | `tls/` | 0700 | none | read, write | Certificate and private key |
 
 The `2` (setgid) on the group-writable folders makes new files and subfolders inherit the `qdvc-tileserver` group, whoever creates them.
 
-`config/` and `state/` are kept apart on purpose. You edit `config.toml` and the app only reads it. The app writes `state.json` and you never need to touch it. JSON is used for the app's own writes because Python's standard library can read TOML but not write it.
+`config/` and `state/` are kept apart on purpose. You edit `config.ini` and the app only reads it. The app writes `state.json` and you never need to touch it. The config is INI rather than TOML because Python's TOML reader only arrived in 3.11, and AlmaLinux 9 ships Python 3.9.
 
 ## 3. Install the hash tool
 

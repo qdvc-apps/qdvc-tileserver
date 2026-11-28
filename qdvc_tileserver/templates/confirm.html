@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Confirm · QDVC Tileserver{% endblock %}
+{% block content %}
+<section class="card narrow">
+  {% if action == "activate" %}
+  <h1>Switch to {{ name }}?</h1>
+  <dl class="facts">
+    <dt>Currently serving</dt><dd>{{ active.name if active else "nothing" }}{% if active %} (basemap {{ active.summary.basemap_version or "?" }}){% endif %}</dd>
+    <dt>Switch to</dt><dd>{{ name }}{% if summary %} (basemap {{ summary.basemap_version or "?" }}, OSM {{ summary.osm_replication_time | localtime }}){% endif %}</dd>
+    <dt>Size</dt><dd>{{ size | filesize }}</dd>
+    <dt>BLAKE3</dt><dd><code class="wrap">{{ record.computed if record else "—" }}</code> (verified)</dd>
+  </dl>
+  {% if major_change %}<p class="flash warn">The basemap major version changes. Check that downstream styles are compatible before switching.</p>{% endif %}
+  <p>The switch is instant and needs no restart. {% if where == "inbox" %}The file moves from the inbox to the data folder.{% endif %}
+     {% if active %}{{ active.name }} stays on the server so you can switch back.{% endif %}</p>
+  <form method="post" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="file" value="{{ filename }}">
+    <button type="submit">Yes, switch to {{ name }}</button>
+    <a class="button secondary" href="{{ url_for('admin.dashboard') }}">Cancel</a>
+  </form>
+  {% else %}
+  <h1>Delete {{ filename }}?</h1>
+  <p>This permanently deletes <code>{{ where }}/{{ filename }}</code> ({{ size | filesize }}) from the server.</p>
+  <form method="post" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="file" value="{{ filename }}">
+    <button type="submit" class="danger">Yes, delete it</button>
+    <a class="button secondary" href="{{ url_for('admin.dashboard') }}">Cancel</a>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

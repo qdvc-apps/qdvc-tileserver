@@ -19,6 +19,10 @@ Started 2026-11-28. Records what was decided and why. For setup, see [install.md
   - The install guide puts the `.local` name in the certificate.
   - The dashboard shows which names the certificate covers, and warns when it's opened under a name it doesn't.
   An optional Avahi service file advertises `_https._tcp` and `_qdvc-tiles._tcp` for discovery.
+- **Map assets are uploaded through the admin UI.**
+  - **Fonts and sprites:** the unmodified GitHub "Download ZIP" of basemaps-assets. Members are whitelisted by pattern, sizes are capped, and `fonts/` and `sprites/` are swapped in by rename. The commit comes from the ZIP comment.
+  - **Styles:** single style JSON files, e.g. saved from `npm-style.protomaps.dev`.
+  - **Form size:** the app-wide request limit is 64 MB for these uploads; every other admin form is limited to 256 KB.
 - **Firewall.** On AlmaLinux it's configured through Cockpit (preferred) or `firewall-cmd`, and must allow `mdns` as well as TCP 8450, because the default `public` zone blocks mDNS.
 
 ## Architecture
@@ -33,6 +37,7 @@ Started 2026-11-28. Records what was decided and why. For setup, see [install.md
 | `public.py`, `assets.py`, `admin.py` | Flask blueprints. |
 | `certinfo.py` | Reads subjectAltName names, expiry and fingerprint from `tls/cert.pem` with a minimal DER walker (stdlib has no public X.509 parser). Checked against `openssl` output. |
 | `gunicorn_conf.py` | gunicorn settings. Picks listening addresses at start-up (`[::]` dual-stack, `0.0.0.0` without IPv6, both if `bindv6only=1`; override with `QDVC_TILESERVER_BIND`). Also restores `ssl.wrap_socket` on Python ≥ 3.12 for unpatched gunicorn 20.1. |
+| `asset_upload.py` | Safe installation of the basemaps-assets ZIP and style JSON uploads. |
 | `__main__.py` | CLI: `reset-password`, `status`, `inspect FILE`. |
 
 ### Process model

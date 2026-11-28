@@ -73,7 +73,9 @@ def create_app(config: Optional[Config] = None) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
-        MAX_CONTENT_LENGTH=64 * 1024,  # only small admin forms are ever posted
+        # Largest accepted request: the map-assets ZIP upload (~7 MB today). Other admin
+        # forms are limited to 256 KB in admin._guard (Flask 2.0 has no per-route limit).
+        MAX_CONTENT_LENGTH=64 * 1024 * 1024,
     )
     app.extensions["qdvc"] = {"config": config, "store": store, "hasher": hasher,
                               "datasets": manager}

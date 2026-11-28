@@ -79,7 +79,7 @@ sudo install -d -o qdvc-tileserver -g qdvc-tileserver -m 0700 "$H/tls"
 |---|---|---|---|---|
 | `inbox/` | 2770 | read, write | read, write | New `.pmtiles` uploads waiting to be checked |
 | `data/` | 2750 | read only | read, write | Checked and activated builds (upstream files, unmodified) |
-| `assets/` | 2770 | read, write | read, write | Fonts, sprites and styles (see [fonts-and-sprites.md](fonts-and-sprites.md)) |
+| `assets/` | 2770 | read, write | read, write | Fonts, sprites and styles, installed through the admin UI (see [fonts-and-sprites.md](fonts-and-sprites.md)) |
 | `config/` | 2770 | read, write | read | `config.ini`: optional settings you edit by hand |
 | `state/` | 0700 | none | read, write | `state.json`: admin password hash, session secret, hash results, current build |
 | `tls/` | 0700 | none | read, write | Certificate and private key |
@@ -271,15 +271,19 @@ The Protomaps builds page shows only the **first 8 characters** of each hash, fo
 20261128.pmtiles   4,5   4.15.2   130.27 GiB   md5:a52ab90b b3:d78ac30a
 ```
 
-The full value appears only as a hover tooltip, which browsers won't let you copy. The admin UI accepts either:
+The admin UI accepts:
 
-- **The `b3:` value, or the whole row.** The UI picks out the `b3:` part and checks that the file's BLAKE3 hash **starts with** those 8 characters. The odds of a corrupted or incomplete file matching by chance are about 1 in 4 billion, so this is a sound check that the upload arrived intact. It isn't proof against deliberate tampering, and the dashboard labels it as a short check.
-- **The full 64-character hash.** This is an exact check. Get it on a computer with internet access from the builds list the page itself loads:
+- **The full 64-character hash (preferred).** This is an exact check. To get it from the builds page:
+  1. Right-click the `b3:` value and choose **Inspect** (or **Inspect Element**).
+  2. The browser's developer tools open with that element highlighted, something like `<span title="d78ac30a…">`.
+  3. Double-click the `title` value to select it, copy it, and paste it into the admin UI.
+
+  The same full value is in the builds list the page loads, `https://build-metadata.protomaps.dev/builds.json`. On a computer with internet access:
   ```bash
   curl -s https://build-metadata.protomaps.dev/builds.json | python3 -c \
     'import json,sys; print(next(b["b3sum"] for b in json.load(sys.stdin) if b["key"]=="20261128.pmtiles"))'
   ```
-  You can also open that URL in Firefox and type the build name into its JSON filter box. If you've installed `b3sum` on your desktop, `b3sum 20261128.pmtiles` gives the same value for your downloaded copy.
+- **The `b3:` value, or the whole row.** The UI picks out the `b3:` part and checks that the file's BLAKE3 hash **starts with** those 8 characters. The odds of a corrupted or incomplete file matching by chance are about 1 in 4 billion, so this is a sound check that the upload arrived intact. It isn't proof against deliberate tampering, and the dashboard labels it as a short check.
 
 Either way, the dashboard records the full hash computed on the server. It appears in `/dataset` so client apps can see exactly which file is being served.
 
@@ -289,7 +293,7 @@ If the web UI reports a file as **Not readable**, fix it on the server as yourse
 chmod g+r /home/qdvc-tileserver/inbox/20261127.pmtiles
 ```
 
-For fonts, sprites and styles, see [fonts-and-sprites.md](fonts-and-sprites.md).
+For fonts, sprites and styles (uploaded through the admin UI), see [fonts-and-sprites.md](fonts-and-sprites.md).
 
 ## 12. Disk space
 

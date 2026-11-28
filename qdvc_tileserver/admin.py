@@ -10,11 +10,11 @@ from typing import Any, Dict, Optional
 from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
 
-from . import __version__, certinfo
+from . import __version__, asset_upload, certinfo
 from .assets import available_fonts, available_sprites, available_styles
 from .auth import (LoginThrottle, credential_fingerprint, hash_password, new_setup_code,
                    setup_code_matches, validate_new_credentials, verify_password)
-from .datasets import DatasetError, dataset_name, major_version
+from .datasets import DatasetError, dataset_name, major_version, now_iso
 from .pmtiles import TILE_EXTENSIONS
 from .web_common import base_url, config, datasets, hasher, store
 
@@ -22,6 +22,8 @@ log = logging.getLogger("qdvc_tileserver")
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 _OPEN_ENDPOINTS = {"admin.login", "admin.setup"}
+_UPLOAD_ENDPOINTS = {"admin.upload_assets", "admin.upload_style"}
+FORM_LIMIT = 256 * 1024  # every admin form except the uploads is tiny
 
 
 def ensure_setup_code(announce: bool = True) -> Optional[str]:
@@ -67,6 +69,9 @@ def _inject():
 
 @bp.before_request
 def _guard():
+    if (request.method == "POST" and request.endpoint not in _UPLOAD_ENDPOINTS
+            and (request.content_length or 0) > FORM_LIMIT):
+        abort(413)
     g.state = store().read()
     if request.method == "POST":
         sent = request.form.get("csrf", "")
@@ -225,6 +230,7 @@ def dashboard():
         fonts=available_fonts(),
         sprites=available_sprites(),
         styles=available_styles(),
+        assets_info=g.state.get("assets"),
         base=base_url(),
         ext=ext,
         home=config().home,
@@ -296,6 +302,64 @@ def delete():
     except (DatasetError, OSError) as exc:
         flash(str(exc), "error")
         return redirect(url_for("admin.dashboard"))
+
+
+@bp.post("/assets/upload")
+def upload_assets():
+    upload = request.files.get("zipfile")
+    if upload is None or not upload.filename:
+        flash("Choose the basemaps-assets ZIP file first.", "error")
+        return redirect(url_for("admin.dashboard") + "#assets")
+    try:
+        result = asset_upload.install_assets_zip(upload.stream, config().assets_dir)
+    except asset_upload.AssetError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.dashboard") + "#assets")
+    except OSError as exc:
+        log.exception("asset upload failed")
+        flash("Could not install the assets: %s" % exc.strerror, "error")
+        return redirect(url_for("admin.dashboard") + "#assets")
+    installed_at = now_iso()
+
+    def apply(state: Dict[str, Any]) -> None:
+        state["assets"] = {"commit": result.commit, "installed_at": installed_at,
+                           "source": os.path.basename(upload.filename)[:200],
+                           "fonts": result.fonts, "sprites": result.sprites}
+
+    store().update(apply)
+    flash("Installed %d fonts and %d sprite sets (%d files)%s." % (
+        len(result.fonts), len(result.sprites), result.files,
+        ", basemaps-assets commit " + result.commit[:7] if result.commit else ""), "ok")
+    for warning in result.warnings:
+        flash(warning, "warn")
+    return redirect(url_for("admin.dashboard") + "#assets")
+
+
+@bp.post("/styles/upload")
+def upload_style():
+    upload = request.files.get("style")
+    if upload is None or not upload.filename:
+        flash("Choose a style JSON file first.", "error")
+        return redirect(url_for("admin.dashboard") + "#assets")
+    try:
+        data = upload.stream.read(asset_upload.MAX_STYLE_BYTES + 1)
+        name = asset_upload.install_style(data, upload.filename, request.form.get("name", ""),
+                                          os.path.join(config().assets_dir, "styles"))
+        flash("Style %s installed. Clients can use %s/styles/%s.json" % (name, base_url(), name), "ok")
+    except asset_upload.AssetError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.dashboard") + "#assets")
+
+
+@bp.post("/styles/remove")
+def remove_style():
+    name = request.form.get("name", "")
+    try:
+        asset_upload.remove_style(name, os.path.join(config().assets_dir, "styles"))
+        flash("Style %s removed." % name, "ok")
+    except asset_upload.AssetError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.dashboard") + "#assets")
 
 
 def init_app(app) -> None:

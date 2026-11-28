@@ -91,9 +91,13 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
       <form method="post" action="{{ url_for('admin.check') }}" class="row">
         <input type="hidden" name="csrf" value="{{ csrf_token() }}">
         <input type="hidden" name="file" value="{{ item.filename }}">
-        <input name="expected" placeholder="Paste the b3: value (or the whole row) from the Protomaps builds page" required autocomplete="off" spellcheck="false" {% if job and job.running %}disabled{% endif %}>
+        <input name="expected" placeholder="Paste the full BLAKE3 hash (or the short b3: value) from the Protomaps builds page" required autocomplete="off" spellcheck="false" {% if job and job.running %}disabled{% endif %}>
         <button type="submit" {% if job and job.running %}disabled{% endif %}>Check hash</button>
       </form>
+      <p class="meta hint-block">Best: the <strong>full 64-character hash</strong>. On the Protomaps builds page, right-click the
+        <code>b3:</code> value and choose <strong>Inspect</strong>; the developer tools highlight the element, whose
+        <code>title</code> attribute holds the full hash (double-click it to select and copy). Pasting just the 8 characters
+        shown on the page, or the whole row, also works as a shorter check.</p>
       {% endif %}
       <div class="actions">
         {% if item.status == "verified" %}
@@ -139,13 +143,43 @@ Re-create the certificate with <code>{{ san_hint }}</code> added to <code>subjec
   {% if disk %}<p class="meta">Free space under {{ home }}: {{ disk.free | filesize }} of {{ disk.total | filesize }}.</p>{% endif %}
 </section>
 
-<section class="card">
+<section class="card" id="assets">
   <h2>Map assets</h2>
+  <p class="meta">Fonts, sprites and styles let MapLibre clients draw the map entirely from this server.</p>
+
+  <h3>Fonts and sprites</h3>
   <dl class="facts">
-    <dt>Fonts</dt><dd>{{ fonts | join(", ") if fonts else "none (see docs/fonts-and-sprites.md)" }}</dd>
-    <dt>Sprites</dt><dd>{{ sprites | join(", ") if sprites else "none" }}</dd>
-    <dt>Styles</dt><dd>{{ styles | join(", ") if styles else "none" }}</dd>
+    <dt>Fonts</dt><dd>{{ fonts | join(", ") if fonts else "none installed" }}</dd>
+    <dt>Sprites</dt><dd>{{ sprites | join(", ") if sprites else "none installed" }}</dd>
+    {% if assets_info %}<dt>Source</dt><dd>{{ assets_info.source }}{% if assets_info.commit %}, basemaps-assets commit <code>{{ assets_info.commit[:7] }}</code>{% endif %}, installed {{ assets_info.installed_at | localtime }}</dd>{% endif %}
   </dl>
+  <form method="post" action="{{ url_for('admin.upload_assets') }}" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="file" name="zipfile" accept=".zip,application/zip" required>
+    <button type="submit">{{ "Replace" if fonts else "Install" }} fonts and sprites</button>
+  </form>
+  <p class="meta">Upload the ZIP from github.com/protomaps/basemaps-assets (<strong>Code → Download ZIP</strong>) as it is; there is no need to unpack it.</p>
+
+  <h3>Styles</h3>
+  {% if styles %}
+  <ul class="styles">
+    {% for s in styles %}
+    <li><code>{{ base }}/styles/{{ s }}.json</code>
+      <form method="post" action="{{ url_for('admin.remove_style') }}" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="name" value="{{ s }}">
+        <button type="submit" class="link danger-text">remove</button>
+      </form></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="meta">No styles installed.</p>{% endif %}
+  <form method="post" action="{{ url_for('admin.upload_style') }}" enctype="multipart/form-data" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <input type="file" name="style" accept=".json,application/json" required>
+    <input name="name" placeholder="Name, e.g. light (optional)" pattern="[A-Za-z0-9_\-]{1,64}" class="short">
+    <button type="submit">Install style</button>
+  </form>
+  <p class="meta">Uploading a style with an existing name replaces it. Font, sprite and tile URLs inside the style are pointed at this server automatically. See docs/fonts-and-sprites.md for where to get style files.</p>
 </section>
 
 <section class="card">
